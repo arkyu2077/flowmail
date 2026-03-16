@@ -1,6 +1,11 @@
 import type { AnalysisResult, TradeCase, WorkflowStatus } from '../types';
-import type { CasePackDefinition, CasePackId } from '../lib/case-packs';
+import type {
+  CasePackDefinition,
+  CasePackId,
+  WorkspaceCasePackBinding,
+} from '../lib/case-packs';
 import type { TradeQualification } from '../lib/qualification';
+import type { FlowMailCloudCapabilities } from '../../server/cloud/types';
 
 export interface TradeCaseRecord {
   id: string;
@@ -29,6 +34,7 @@ export interface WorkspaceSummary {
   slug: string;
   role: 'owner' | 'admin' | 'member' | 'viewer';
   selectedCasePackId: CasePackId;
+  enabledCasePacks: WorkspaceCasePackBinding[];
   createdAt: string;
 }
 
@@ -173,10 +179,16 @@ export interface WorkspaceCasePackResponse {
   workspaceId: string;
   selectedCasePackId: CasePackId;
   selectedCasePack: CasePackDefinition;
+  enabledCasePacks: WorkspaceCasePackBinding[];
 }
 
 export interface UpdateWorkspaceCasePackRequest {
   casePackId: CasePackId;
+}
+
+export interface UpdateWorkspaceCasePacksRequest {
+  selectedCasePackId?: CasePackId;
+  enabledCasePacks: WorkspaceCasePackBinding[];
 }
 
 export interface ExportTargetStatus {
@@ -241,4 +253,82 @@ export interface CreateWorkspaceAccessTokenResponse {
   workspaceId: string;
   token: WorkspaceAccessTokenRecord;
   plainTextToken: string;
+}
+
+export interface CloudAttachmentInput {
+  fileName: string;
+  mimeType?: string;
+  text?: string;
+}
+
+export interface CloudThreadInput {
+  subject: string;
+  body: string;
+  sender?: string;
+  recipients?: string[];
+  sentAt?: string;
+  account?: string;
+  region?: string;
+  attachments?: CloudAttachmentInput[];
+}
+
+export interface CloudCapabilitiesResponse {
+  workspaceId: string;
+  capabilities: FlowMailCloudCapabilities;
+}
+
+export interface PluginBootstrapResponse {
+  workspaceId: string;
+  selectedCasePackId: CasePackId;
+  enabledCasePacks: WorkspaceCasePackBinding[];
+  capabilities: FlowMailCloudCapabilities;
+}
+
+export interface CloudClassifyThreadRequest {
+  thread: CloudThreadInput;
+  casePackCandidates?: CasePackId[];
+}
+
+export interface CloudClassifyCandidate {
+  casePackId: CasePackId;
+  qualified: boolean;
+  confidence: number;
+  reasoning: string;
+  workflowStatus: WorkflowStatus;
+  missingData: string[];
+  matchedKeywords: string[];
+  matchedDocTypes: string[];
+}
+
+export interface CloudClassifyThreadResponse {
+  workspaceId: string;
+  strategy: 'rules_only' | 'provider_augmented';
+  provider: string;
+  model: string | null;
+  selectedCasePackId: CasePackId | null;
+  qualified: boolean;
+  confidence: number;
+  reasoning: string;
+  suggestedStatus: WorkflowStatus | null;
+  candidates: CloudClassifyCandidate[];
+}
+
+export interface CloudReviewStatusRequest {
+  casePackId: CasePackId;
+  currentStatus?: WorkflowStatus | null;
+  thread: CloudThreadInput;
+}
+
+export interface CloudReviewStatusResponse {
+  workspaceId: string;
+  strategy: 'rules_only' | 'provider_augmented';
+  provider: string;
+  model: string | null;
+  casePackId: CasePackId;
+  currentStatus: WorkflowStatus | null;
+  suggestedStatus: WorkflowStatus;
+  confidence: number;
+  reasoning: string;
+  missingData: string[];
+  nextActionLabels: string[];
 }

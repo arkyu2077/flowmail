@@ -19,10 +19,17 @@ export interface PluginConfig {
   threadCommandTemplate: string;
   syncQuery: string;
   casePackId: CasePackId;
+  workflow: CasePackId;
   maxThreads: number;
   pollIntervalMinutes: number;
   autoPoll: boolean;
   stateDir: string;
+  cloudApiBaseUrl: string;
+  cloudWorkspaceId: string;
+  cloudAccessToken: string;
+  flowmailApiKey: string;
+  cloudClassificationMode: 'off' | 'low_confidence';
+  cloudTimeoutMs: number;
 }
 
 export interface NormalizedAttachment {

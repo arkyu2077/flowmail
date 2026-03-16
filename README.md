@@ -1,6 +1,6 @@
-# TradeCase OS
+# FlowMail
 
-TradeCase OS is a focused workspace for the "external-trade email and attachment structuring" opportunity.
+FlowMail is a stateful email workflow engine for OpenClaw and future cloud-managed inbox automation.
 
 This first version contains:
 
@@ -23,15 +23,22 @@ The goal is not to replace email. The goal is to transform inbox chaos into a st
 
 ## Product shape now
 
-TradeCase now exposes workflow templates at the workspace level.
+FlowMail now exposes workflow templates at the workspace level.
 
 The current live templates are:
 
 - `External Trade Order`
 - `SaaS Revenue Order`
 
-Each workspace selects one template.
-That template then drives:
+Each workspace keeps:
+
+- one mailbox namespace
+- one selected default template
+- many enabled case modules
+
+That selected template still drives the default board view, while enabled modules remain available for cloud classification and future multi-view workflows.
+
+The default template then drives:
 
 - mailbox filtering
 - case qualification
@@ -40,13 +47,75 @@ That template then drives:
 - sample data before a mailbox is connected
 
 Users do not need to configure rule packs directly.
-They now follow a simpler flow:
+They follow a simpler flow:
 
 1. Create or switch to a workspace.
 2. Choose a workflow template.
 3. Connect Gmail.
-4. Review matching cases on the board.
-5. Push structured rows into Feishu or Notion.
+4. Enable the case modules that should run inside this workspace.
+5. Review matching cases on the board.
+6. Push structured rows into Feishu or Notion.
+
+### Workspace model
+
+FlowMail uses a migration-safe workspace structure:
+
+- one mailbox belongs to one workspace
+- one workspace can enable many case modules
+- raw synced mailbox data is stored once per workspace
+- case views are projected from that shared mailbox store by `selectedCasePackId`
+
+Current workspace shape:
+
+```ts
+workspace {
+  id,
+  name,
+  selectedCasePackId,
+  enabledCasePacks: [
+    {
+      casePackId: "external_trade_order",
+      enabled: true,
+      priority: 100
+    },
+    {
+      casePackId: "saas_revenue_order",
+      enabled: true,
+      priority: 80
+    }
+  ]
+}
+```
+
+### Fastest release configuration
+
+For the first public OpenClaw release, keep config to two modes.
+
+Local-only:
+
+```json
+{
+  "gmailAccount": "work@example.com",
+  "workflow": "external_trade_order"
+}
+```
+
+Cloud-assisted:
+
+```json
+{
+  "gmailAccount": "work@example.com",
+  "workflow": "external_trade_order",
+  "flowmailApiKey": "fm_xxx"
+}
+```
+
+Notes:
+
+- `workflow` is the user-facing alias for `casePackId`
+- `cloudApiBaseUrl` defaults to `https://flowmail.email`
+- the plugin no longer needs a manual `workspaceId`
+- one FlowMail API key resolves one workspace, and that workspace can enable many case modules
 
 ## Project layout
 
@@ -58,6 +127,7 @@ They now follow a simpler flow:
 - `MAIL_CASE_ENGINE_PRD.md`: first-page product definition for the engine-first wedge
 - `MAIL_CASE_ENGINE_SPEC.md`: service boundary, API, and OpenClaw contract for the engine
 - `OPENCLAW_LOCAL_MVP_TECH_DESIGN.md`: gog adapter + local state + case engine + OpenClaw plugin architecture
+- `FLOWMAIL_CLOUD_API_ARCHITECTURE.md`: provider-agnostic cloud classification architecture
 - `CLOUDFLARE_STACK.md`: Workers, D1, R2, Queues, and migration plan
 - `SCENARIO_PORTFOLIO.md`: case-pack expansion strategy beyond external trade
 - `SAAS_MULTITENANCY.md`: public SaaS auth, workspace, and connector model
@@ -74,6 +144,7 @@ They now follow a simpler flow:
 - `server/repository/*`: repository boundary, local-file adapter, and D1 scaffold
 - `server/services/mail-case-engine.ts`: case-first engine service for classification, listing, summaries, and assistant queries
 - `server/services/mailbox-connector.ts`: mailbox sync and connection-status service for Gmail-first connectors
+- `server/mailbox-ownership.ts`: mailbox-to-workspace ownership rules and normalization helpers
 - `data/source-manifest.json`: public web sources to mine for pain signals and schemas
 - `openclaw/SKILL.md`: ClawHub-ready skill body for the engine MVP
 - `openclaw/_meta.json`: ClawHub publish metadata stub
@@ -106,6 +177,18 @@ npm run dev:api
 
 The API will listen on `http://localhost:3027`.
 
+Run the automated test suite:
+
+```bash
+npm test
+```
+
+Install the published OpenClaw plugin:
+
+```bash
+openclaw plugins install @flowmail/openclaw-flowmail
+```
+
 The current build now exposes two compatible API shapes:
 
 - UI-first routes such as `/api/workspaces/:id/cases`
@@ -113,6 +196,41 @@ The current build now exposes two compatible API shapes:
 
 The engine aliases are intended for OpenClaw, SDKs, and future non-UI consumers.
 Workspace API tokens are intended for ClawHub/OpenClaw distribution and should call engine routes only.
+
+### FlowMail Cloud API
+
+The current branch now also exposes a provider-agnostic cloud API for LLM-backed recognition.
+
+Current endpoints:
+
+- `GET /api/workspaces/:id/cloud/capabilities`
+- `POST /api/workspaces/:id/cloud/classify`
+- `POST /api/workspaces/:id/cloud/review-status`
+
+Current behavior:
+
+- rules are always evaluated first
+- cloud LLM is optional
+- if no provider is configured, responses fall back to `rules_only`
+- if a provider is configured, the cloud layer augments case-pack classification and status review
+
+Current env vars:
+
+```bash
+FLOWMAIL_LLM_PROVIDER=rules-only
+FLOWMAIL_LLM_BASE_URL=https://api.openai.com/v1
+FLOWMAIL_LLM_MODEL=gpt-5-nano
+FLOWMAIL_LLM_API_KEY=
+```
+
+Recommended first managed setup:
+
+```bash
+FLOWMAIL_LLM_PROVIDER=openai-compatible
+FLOWMAIL_LLM_BASE_URL=https://api.openai.com/v1
+FLOWMAIL_LLM_MODEL=gpt-5-nano
+FLOWMAIL_LLM_API_KEY=...
+```
 
 To package the current skill assets for ClawHub:
 

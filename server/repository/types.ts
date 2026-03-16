@@ -1,4 +1,4 @@
-import type { CasePackId } from '../../src/lib/case-packs';
+import type { CasePackId, WorkspaceCasePackBinding } from '../../src/lib/case-packs';
 import type { TradeCase } from '../../src/types';
 import type {
   ExportTargetProvider,
@@ -92,6 +92,11 @@ export interface TradeCaseRepository {
   updateWorkspaceCasePack(
     workspaceId: string,
     casePackId: CasePackId,
+  ): Promise<StoredWorkspaceMeta | null>;
+  updateWorkspaceEnabledCasePacks(
+    workspaceId: string,
+    enabledCasePacks: WorkspaceCasePackBinding[],
+    selectedCasePackId?: CasePackId,
   ): Promise<StoredWorkspaceMeta | null>;
   listMailboxConnections(workspaceId: string): Promise<StoredMailboxConnection[]>;
   getMailboxConnection(connectionId: string): Promise<StoredMailboxConnection | null>;

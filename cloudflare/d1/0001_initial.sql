@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS workspaces (
   slug TEXT NOT NULL UNIQUE,
   owner_user_id TEXT NOT NULL,
   selected_case_pack_id TEXT NOT NULL DEFAULT 'external_trade_order',
+  enabled_case_packs_json TEXT NOT NULL DEFAULT '[{"casePackId":"external_trade_order","enabled":true,"priority":100}]',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   FOREIGN KEY (owner_user_id) REFERENCES users(id)
@@ -247,6 +248,10 @@ CREATE INDEX IF NOT EXISTS idx_oauth_states_lookup
 
 CREATE INDEX IF NOT EXISTS idx_mailbox_connections_workspace
   ON mailbox_connections(workspace_id, provider, status);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_mailbox_connections_provider_email_unique
+  ON mailbox_connections(provider, email_address)
+  WHERE email_address IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_mail_threads_workspace_recent
   ON mail_threads(workspace_id, last_message_at DESC);

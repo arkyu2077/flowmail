@@ -1,6 +1,6 @@
 {
   "name": "@flowmail/openclaw-flowmail",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "FlowMail — turn business email into persistent workflows for OpenClaw",
   "author": "dongd",
   "homepage": "https://flowmail.email",
@@ -20,6 +20,9 @@
     "access": "public"
   },
   "type": "module",
+  "scripts": {
+    "test": "node --import tsx --test ./test/*.test.ts"
+  },
   "files": [
     "LICENSE",
     "openclaw.plugin.json",

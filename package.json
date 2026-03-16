@@ -8,9 +8,14 @@
     "dev:api": "tsx watch server/index.ts",
     "serve:api": "tsx server/index.ts",
     "build": "vite build",
+    "test": "npm run test:server && npm run test:openclaw-flowmail",
+    "test:server": "node --import tsx --test ./server/test/*.test.ts",
+    "test:openclaw-flowmail": "node --import tsx --test ./packages/openclaw-flowmail/test/*.test.ts",
+    "simulate": "tsx scripts/run-simulation.ts",
     "preview": "vite preview",
     "pack:clawhub-skill": "bash scripts/package-clawhub-skill.sh",
-    "pack:openclaw-plugin": "bash scripts/package-openclaw-plugin.sh"
+    "pack:openclaw-plugin": "bash scripts/package-openclaw-plugin.sh",
+    "publish:openclaw-plugin": "bash scripts/publish-openclaw-plugin.sh"
   },
   "dependencies": {
     "@hono/node-server": "^1.14.4",

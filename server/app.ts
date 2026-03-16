@@ -28,9 +28,11 @@ import type {
   MailboxRefreshResponse,
   MissingDocumentsResponse,
   ListWorkspaceAccessTokensResponse,
+  PluginBootstrapResponse,
   RegisterRequest,
   TradeCaseRecord,
   UpdateWorkspaceCasePackRequest,
+  UpdateWorkspaceCasePacksRequest,
   WorkspaceCasePackResponse,
 } from '../src/api/contracts';
 import { activeCasePackId, casePacks, getCasePackById, type CasePackId } from '../src/lib/case-packs';
@@ -67,8 +69,11 @@ import {
 import type { TradeCaseRepository } from './repository';
 import { MailCaseEngineService } from './services/mail-case-engine';
 import { MailboxConnectorService } from './services/mailbox-connector';
+import { FlowMailCloudService } from './cloud/flowmail-cloud-service';
+import { resolveFlowMailCloudProvider } from './cloud/provider-registry';
+import { registerFlowMailCloudRoutes } from './routes/cloud-api';
 
-type AppVariables = {
+export type AppVariables = {
   authMethod: 'user_session' | 'workspace_token';
   authAccessTokenId: string | null;
   authUserId: string | null;
@@ -76,6 +81,7 @@ type AppVariables = {
   authUserEmail: string | null;
   authWorkspaceId: string;
   authWorkspaceRole: WorkspaceRole;
+  authScopes: string[];
   authToken: string;
 };
 
@@ -197,6 +203,21 @@ const updateMailboxConnection = (
 const updateWorkspaceCasePack = (
   ...args: Parameters<TradeCaseRepository['updateWorkspaceCasePack']>
 ) => getRepository().updateWorkspaceCasePack(...args);
+const updateWorkspaceEnabledCasePacks = (
+  ...args: Parameters<TradeCaseRepository['updateWorkspaceEnabledCasePacks']>
+) => getRepository().updateWorkspaceEnabledCasePacks(...args);
+
+const toWorkspaceSummary = (
+  workspace: Awaited<ReturnType<TradeCaseRepository['listUserWorkspaces']>>[number],
+) => ({
+  id: workspace.id,
+  name: workspace.name,
+  slug: workspace.slug,
+  role: workspace.role,
+  selectedCasePackId: workspace.selectedCasePackId,
+  enabledCasePacks: workspace.enabledCasePacks,
+  createdAt: workspace.createdAt,
+});
 
 const buildAllowedOrigins = (origin: string): string[] => {
   const allowed = new Set<string>([origin]);
@@ -358,8 +379,86 @@ const canUseWorkspaceToken = (context: Context): boolean => {
   if (/\/api\/workspaces\/[^/]+\/engine\/mailbox-connections\/[^/]+\/sync$/.test(path) && method === 'POST') {
     return true;
   }
+  if (/\/api\/workspaces\/[^/]+\/cloud\/[^/]+$/.test(path) && ['GET', 'POST'].includes(method)) {
+    return true;
+  }
 
   return false;
+};
+
+const hasAnyScope = (grantedScopes: string[], requiredScopes: string[]): boolean => {
+  if (grantedScopes.includes('*')) {
+    return true;
+  }
+
+  return requiredScopes.some((requiredScope) => {
+    if (grantedScopes.includes(requiredScope)) {
+      return true;
+    }
+    if (requiredScope.startsWith('cloud:') && grantedScopes.includes('cloud')) {
+      return true;
+    }
+    return false;
+  });
+};
+
+const requireWorkspaceTokenScopes = (
+  context: Context<{ Variables: AppVariables }>,
+  requiredScopes: string[],
+): Response | null => {
+  if (context.get('authMethod') === 'user_session') {
+    return null;
+  }
+
+  if (hasAnyScope(context.get('authScopes'), requiredScopes)) {
+    return null;
+  }
+
+  return context.json(
+    {
+      error: `This workspace token is missing one of the required scopes: ${requiredScopes.join(', ')}.`,
+    },
+    403,
+  );
+};
+
+const authenticatePluginToken = async (context: Context) => {
+  const bearerToken = getBearerToken(context.req.header('Authorization'));
+  if (!bearerToken) {
+    return {
+      error: context.json({ error: 'FlowMail API key required.' }, 401),
+      auth: null,
+    };
+  }
+
+  const workspaceAccessToken = await getWorkspaceAccessTokenByToken(bearerToken);
+  if (!workspaceAccessToken) {
+    return {
+      error: context.json({ error: 'Invalid FlowMail API key.' }, 401),
+      auth: null,
+    };
+  }
+
+  return {
+    error: null,
+    auth: workspaceAccessToken,
+  };
+};
+
+const ensureWorkspaceTokenScopes = (
+  accessToken: StoredWorkspaceAccessToken,
+  requiredScopes: string[],
+): Response | null => {
+  if (hasAnyScope(accessToken.scopes, requiredScopes)) {
+    return null;
+  }
+
+  return Response.json(
+    {
+      error: `This FlowMail API key is missing one of the required scopes: ${requiredScopes.join(', ')}.`,
+    },
+    { status: 403 },
+  );
 };
 
 const mapWorkspaceAccessTokenRecord = (accessToken: StoredWorkspaceAccessToken) => ({
@@ -383,9 +482,9 @@ export const createTradeCaseApp = (options: CreateTradeCaseAppOptions) => {
   const mailCaseEngine = new MailCaseEngineService(options.repository);
   const mailboxConnector = new MailboxConnectorService(
     options.repository,
-    (workspaceId) => mailCaseEngine.getWorkspaceCasePackId(workspaceId),
     async (workspaceId) => (await mailCaseEngine.getVisibleWorkspaceCases(workspaceId)).length,
   );
+  const flowMailCloud = new FlowMailCloudService(resolveFlowMailCloudProvider());
 
   app.use(
     '/api/*',
@@ -443,14 +542,7 @@ const presentSession = async (token: string): Promise<AuthSessionResponse> => {
       email: auth.user.email,
       name: auth.user.name,
     },
-    workspaces: workspaces.map((workspace) => ({
-      id: workspace.id,
-      name: workspace.name,
-      slug: workspace.slug,
-      role: workspace.role,
-      selectedCasePackId: workspace.selectedCasePackId,
-      createdAt: workspace.createdAt,
-    })),
+    workspaces: workspaces.map(toWorkspaceSummary),
   };
 };
 
@@ -472,6 +564,7 @@ app.use('/api/workspaces/:workspaceId/*', async (context, next) => {
       context.set('authUserEmail', auth.user.email);
       context.set('authWorkspaceId', workspaceId);
       context.set('authWorkspaceRole', membership.role);
+      context.set('authScopes', ['*']);
       context.set('authToken', sessionToken);
       await next();
       return;
@@ -508,6 +601,7 @@ app.use('/api/workspaces/:workspaceId/*', async (context, next) => {
   context.set('authUserEmail', null);
   context.set('authWorkspaceId', workspaceId);
   context.set('authWorkspaceRole', 'member');
+  context.set('authScopes', workspaceAccessToken.scopes);
   context.set('authToken', bearerToken);
   await next();
 });
@@ -676,8 +770,8 @@ const buildCallbackHtml = (title: string, message: string) => `<!doctype html>
     <div class="card">
       <h1>${escapeHtml(title)}</h1>
       <p>${escapeHtml(message)}</p>
-      <p>You can close this tab and return to TradeCase OS.</p>
-      <p><a href="${escapeHtml(frontendBaseUrl)}">Open TradeCase dashboard</a></p>
+      <p>You can close this tab and return to FlowMail.</p>
+      <p><a href="${escapeHtml(frontendBaseUrl)}">Open FlowMail dashboard</a></p>
     </div>
   </body>
 </html>`;
@@ -700,12 +794,10 @@ app.post('/api/auth/register', async (context) => {
       },
       workspaces: [
         {
-          id: result.workspace.id,
-          name: result.workspace.name,
-          slug: result.workspace.slug,
-          role: result.role,
-          selectedCasePackId: result.workspace.selectedCasePackId,
-          createdAt: result.workspace.createdAt,
+          ...toWorkspaceSummary({
+            ...result.workspace,
+            role: result.role,
+          }),
         },
       ],
     };
@@ -802,14 +894,7 @@ app.get('/api/workspaces', async (context) => {
 
   const items = await listUserWorkspaces(auth.user.id);
   const response: ListWorkspacesResponse = {
-    items: items.map((workspace) => ({
-      id: workspace.id,
-      name: workspace.name,
-      slug: workspace.slug,
-      role: workspace.role,
-      selectedCasePackId: workspace.selectedCasePackId,
-      createdAt: workspace.createdAt,
-    })),
+    items: items.map(toWorkspaceSummary),
   };
   return context.json(response);
 });
@@ -833,14 +918,7 @@ app.post('/api/workspaces', async (context) => {
     });
     const items = await listUserWorkspaces(auth.user.id);
     const response: ListWorkspacesResponse = {
-      items: items.map((workspace) => ({
-        id: workspace.id,
-        name: workspace.name,
-        slug: workspace.slug,
-        role: workspace.role,
-        selectedCasePackId: workspace.selectedCasePackId,
-        createdAt: workspace.createdAt,
-      })),
+      items: items.map(toWorkspaceSummary),
     };
     return context.json(response, 201);
   } catch (error) {
@@ -858,7 +936,95 @@ app.get('/api/health', (context) => {
     ok: true,
     service: 'tradecase-api',
     googleOAuthConfigured: hasGoogleOAuthConfig(),
+    cloudProvider: flowMailCloud.getCapabilities(),
   });
+});
+
+app.get('/api/plugin/bootstrap', async (context) => {
+  const { auth, error } = await authenticatePluginToken(context);
+  if (error || !auth) {
+    return error;
+  }
+
+  const scopeError = ensureWorkspaceTokenScopes(auth, ['engine']);
+  if (scopeError) {
+    return scopeError;
+  }
+
+  const workspace = await getWorkspaceMeta(auth.workspaceId);
+  if (!workspace) {
+    return context.json({ error: 'Workspace not found.' }, 404);
+  }
+
+  const response: PluginBootstrapResponse = {
+    workspaceId: workspace.id,
+    selectedCasePackId: workspace.selectedCasePackId,
+    enabledCasePacks: workspace.enabledCasePacks,
+    capabilities: flowMailCloud.getCapabilities(),
+  };
+
+  return context.json(response);
+});
+
+app.post('/api/plugin/cloud/classify', async (context) => {
+  const { auth, error } = await authenticatePluginToken(context);
+  if (error || !auth) {
+    return error;
+  }
+
+  const scopeError = ensureWorkspaceTokenScopes(auth, ['engine', 'cloud', 'cloud:classify']);
+  if (scopeError) {
+    return scopeError;
+  }
+
+  const body = (await context.req.json().catch(() => ({}))) as Partial<import('../src/api/contracts').CloudClassifyThreadRequest>;
+  if (!body.thread?.subject?.trim() || !body.thread.body?.trim()) {
+    return context.json({ error: 'Provide thread.subject and thread.body.' }, 400);
+  }
+
+  const response = await flowMailCloud.classifyCasePack({
+    workspaceId: auth.workspaceId,
+    thread: body.thread,
+    casePackCandidates:
+      (body.casePackCandidates as CasePackId[] | undefined) ??
+      (await mailCaseEngine.getWorkspaceEnabledCasePackIds(auth.workspaceId)),
+  });
+
+  return context.json(response);
+});
+
+app.post('/api/plugin/cloud/review-status', async (context) => {
+  const { auth, error } = await authenticatePluginToken(context);
+  if (error || !auth) {
+    return error;
+  }
+
+  const scopeError = ensureWorkspaceTokenScopes(auth, ['engine', 'cloud', 'cloud:review-status']);
+  if (scopeError) {
+    return scopeError;
+  }
+
+  const body = (await context.req.json().catch(() => ({}))) as Partial<import('../src/api/contracts').CloudReviewStatusRequest>;
+  if (!body.casePackId || !body.thread?.subject?.trim() || !body.thread.body?.trim()) {
+    return context.json({ error: 'Provide casePackId, thread.subject, and thread.body.' }, 400);
+  }
+
+  const response = await flowMailCloud.reviewStatus({
+    workspaceId: auth.workspaceId,
+    casePackId: body.casePackId,
+    currentStatus: body.currentStatus ?? null,
+    thread: body.thread,
+  });
+
+  return context.json(response);
+});
+
+registerFlowMailCloudRoutes({
+  app,
+  cloudService: flowMailCloud,
+  getWorkspaceEnabledCasePackIds: (workspaceId) =>
+    mailCaseEngine.getWorkspaceEnabledCasePackIds(workspaceId),
+  requireCloudScope: requireWorkspaceTokenScopes,
 });
 
 app.get('/api/workspaces/:workspaceId/cases', async (context) => {
@@ -1053,6 +1219,7 @@ app.get('/api/workspaces/:workspaceId/case-pack', async (context) => {
     workspaceId,
     selectedCasePackId: workspace.selectedCasePackId,
     selectedCasePack: getCasePackById(workspace.selectedCasePackId),
+    enabledCasePacks: workspace.enabledCasePacks,
   };
   return context.json(response);
 });
@@ -1079,6 +1246,49 @@ app.put('/api/workspaces/:workspaceId/case-pack', async (context) => {
     workspaceId,
     selectedCasePackId: workspace.selectedCasePackId,
     selectedCasePack: getCasePackById(workspace.selectedCasePackId),
+    enabledCasePacks: workspace.enabledCasePacks,
+  };
+  return context.json(response);
+});
+
+app.put('/api/workspaces/:workspaceId/case-packs', async (context) => {
+  const authError = requireWorkspaceAdmin(context);
+  if (authError) {
+    return authError;
+  }
+
+  const workspaceId = context.req.param('workspaceId');
+  const body = (await context.req.json().catch(() => ({}))) as Partial<UpdateWorkspaceCasePacksRequest>;
+
+  if (!Array.isArray(body.enabledCasePacks) || body.enabledCasePacks.length === 0) {
+    return context.json({ error: 'Provide at least one enabledCasePacks item.' }, 400);
+  }
+
+  const validPackIds = new Set(casePacks.map((item) => item.id));
+  const invalidPack = body.enabledCasePacks.find((item) => !item || !validPackIds.has(item.casePackId));
+  if (invalidPack) {
+    return context.json({ error: 'Provide only valid casePackId values.' }, 400);
+  }
+
+  const selectedCasePackId =
+    body.selectedCasePackId && validPackIds.has(body.selectedCasePackId)
+      ? body.selectedCasePackId
+      : undefined;
+
+  const workspace = await updateWorkspaceEnabledCasePacks(
+    workspaceId,
+    body.enabledCasePacks,
+    selectedCasePackId,
+  );
+  if (!workspace) {
+    return context.json({ error: 'Workspace not found.' }, 404);
+  }
+
+  const response: WorkspaceCasePackResponse = {
+    workspaceId,
+    selectedCasePackId: workspace.selectedCasePackId,
+    selectedCasePack: getCasePackById(workspace.selectedCasePackId),
+    enabledCasePacks: workspace.enabledCasePacks,
   };
   return context.json(response);
 });
@@ -1504,8 +1714,10 @@ app.get('/api/oauth/google/callback', async (context) => {
 
   try {
     const tokenResponse = await exchangeGoogleCodeForTokens(code);
+    const googleProfile = await fetchGoogleUserInfo(tokenResponse.access_token);
     await updateMailboxConnection(connection.id, {
       status: 'connected',
+      emailAddress: googleProfile.email ?? connection.emailAddress,
       connectedAt: connection.connectedAt ?? new Date().toISOString(),
       authSessionId: session.id,
       returnUrl: session.returnUrl,

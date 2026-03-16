@@ -440,16 +440,10 @@ const buildTradeCaseLabel = (subject: string, account: string): string => {
   return normalizedSubject ? `${account} / ${normalizedSubject}` : account;
 };
 
-const isRelevantTradeCase = (
-  tradeCase: TradeCase,
-  casePackId: CasePackId,
-): boolean => analyzeCaseQualification(tradeCase, casePackId).qualified;
-
 const threadToTradeCase = async (
   accessToken: string,
   mailboxAddress: string,
   thread: GmailThread,
-  casePackId: CasePackId,
 ): Promise<TradeCase | null> => {
   const messages = [...(thread.messages ?? [])].sort((left, right) => {
     const leftTime = Number.parseInt(left.internalDate ?? '0', 10);
@@ -477,10 +471,6 @@ const threadToTradeCase = async (
     attachments,
   };
 
-  if (!isRelevantTradeCase(tradeCase, casePackId)) {
-    return null;
-  }
-
   return tradeCase;
 };
 
@@ -494,7 +484,6 @@ export interface GmailSyncResult {
 
 export const syncGmailMailbox = async (
   connection: StoredMailboxConnection,
-  casePackId: CasePackId = 'external_trade_order',
 ): Promise<GmailSyncResult> => {
   if (!connection.tokens.accessToken) {
     throw new Error('Missing Gmail access token.');
@@ -509,7 +498,7 @@ export const syncGmailMailbox = async (
   const cases = (
     await Promise.all(
       threads.map((thread) =>
-        threadToTradeCase(connection.tokens.accessToken!, profile.emailAddress, thread, casePackId),
+        threadToTradeCase(connection.tokens.accessToken!, profile.emailAddress, thread),
       ),
     )
   )

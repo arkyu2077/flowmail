@@ -16,10 +16,17 @@ const defaults: PluginConfig = {
   syncQuery:
     'newer_than:30d -category:promotions -category:social -category:forums -category:updates',
   casePackId: 'external_trade_order',
+  workflow: 'external_trade_order',
   maxThreads: 25,
   pollIntervalMinutes: 10,
   autoPoll: true,
   stateDir: defaultStateDir,
+  cloudApiBaseUrl: 'https://flowmail.email',
+  cloudWorkspaceId: '',
+  cloudAccessToken: '',
+  flowmailApiKey: '',
+  cloudClassificationMode: 'off',
+  cloudTimeoutMs: 8000,
 };
 
 const toBoolean = (value: unknown, fallback: boolean): boolean =>
@@ -52,6 +59,30 @@ export const getPluginConfig = (api: FlowMailPluginApi): PluginConfig => {
     Math.max(toInteger(raw.pollIntervalMinutes, defaults.pollIntervalMinutes), 1),
     1440,
   );
+  const resolvedWorkflowRaw =
+    typeof raw.workflow === 'string' && raw.workflow.trim()
+      ? raw.workflow
+      : typeof raw.casePackId === 'string' && raw.casePackId.trim()
+        ? raw.casePackId
+        : defaults.casePackId;
+  const casePackId =
+    resolvedWorkflowRaw === 'saas_revenue_order' ? 'saas_revenue_order' : 'external_trade_order';
+  const flowmailApiKey = toString(
+    typeof raw.flowmailApiKey === 'string' && raw.flowmailApiKey.trim()
+      ? raw.flowmailApiKey
+      : typeof raw.cloudApiKey === 'string' && raw.cloudApiKey.trim()
+        ? raw.cloudApiKey
+        : raw.cloudAccessToken,
+    defaults.flowmailApiKey,
+  );
+  const configuredCloudMode =
+    raw.cloudClassificationMode === 'low_confidence'
+      ? 'low_confidence'
+      : raw.cloudClassificationMode === 'off'
+        ? 'off'
+        : flowmailApiKey
+          ? 'low_confidence'
+          : defaults.cloudClassificationMode;
 
   return {
     gmailAccount: toString(raw.gmailAccount, defaults.gmailAccount),
@@ -59,12 +90,26 @@ export const getPluginConfig = (api: FlowMailPluginApi): PluginConfig => {
     listCommandTemplate: toString(raw.listCommandTemplate, defaults.listCommandTemplate),
     threadCommandTemplate: toString(raw.threadCommandTemplate, defaults.threadCommandTemplate),
     syncQuery: toString(raw.syncQuery, defaults.syncQuery),
-    casePackId:
-      raw.casePackId === 'saas_revenue_order' ? 'saas_revenue_order' : 'external_trade_order',
+    casePackId,
+    workflow: casePackId,
     maxThreads,
     pollIntervalMinutes,
     autoPoll: toBoolean(raw.autoPoll, defaults.autoPoll),
     stateDir: toString(raw.stateDir, defaults.stateDir),
+    cloudApiBaseUrl: toString(
+      typeof raw.flowmailApiBaseUrl === 'string' && raw.flowmailApiBaseUrl.trim()
+        ? raw.flowmailApiBaseUrl
+        : raw.cloudApiBaseUrl,
+      defaults.cloudApiBaseUrl,
+    ),
+    cloudWorkspaceId: toString(raw.cloudWorkspaceId, defaults.cloudWorkspaceId),
+    cloudAccessToken: flowmailApiKey,
+    flowmailApiKey,
+    cloudClassificationMode: configuredCloudMode,
+    cloudTimeoutMs: Math.min(
+      Math.max(toInteger(raw.cloudTimeoutMs, defaults.cloudTimeoutMs), 1000),
+      30000,
+    ),
   };
 };
 

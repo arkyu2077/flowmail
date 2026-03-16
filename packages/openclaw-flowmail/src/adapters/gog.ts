@@ -209,7 +209,7 @@ const normalizeMessage = (record: Record<string, unknown>, fallbackThreadId: str
   };
 };
 
-const normalizeThreadRecord = (
+export const normalizeGogThreadRecord = (
   record: Record<string, unknown>,
   ownAddress: string,
   fallbackThreadId?: string,
@@ -265,9 +265,15 @@ const runCommandTemplate = async (
   return decodeMaybeJson(stdout);
 };
 
+export const normalizeGogPayload = (
+  payload: unknown,
+  ownAddress: string,
+): NormalizedThread[] =>
+  getItems(payload).map((item) => normalizeGogThreadRecord(item, ownAddress));
+
 export const listMailboxThreads = async (config: PluginConfig): Promise<NormalizedThread[]> => {
   const payload = await runCommandTemplate(config.listCommandTemplate, config);
-  return getItems(payload).map((item) => normalizeThreadRecord(item, config.gmailAccount));
+  return normalizeGogPayload(payload, config.gmailAccount);
 };
 
 export const getThreadDetail = async (
@@ -283,5 +289,5 @@ export const getThreadDetail = async (
   if (!record) {
     return null;
   }
-  return normalizeThreadRecord(record, config.gmailAccount, threadId);
+  return normalizeGogThreadRecord(record, config.gmailAccount, threadId);
 };

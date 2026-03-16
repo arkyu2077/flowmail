@@ -2,34 +2,18 @@
   "id": "openclaw-flowmail",
   "name": "FlowMail",
   "description": "Turn business email into persistent workflows using gog-backed Gmail polling, local state, and business case packs inside OpenClaw.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "skills": [
     "./skills"
   ],
   "configSchema": {
     "type": "object",
-    "additionalProperties": false,
+    "additionalProperties": true,
     "properties": {
       "gmailAccount": {
         "type": "string"
       },
-      "gogPath": {
-        "type": "string",
-        "default": "gog"
-      },
-      "listCommandTemplate": {
-        "type": "string",
-        "default": "gog gmail search --account \"{{gmailAccount}}\" --query \"{{syncQuery}}\" --limit {{maxThreads}} --json"
-      },
-      "threadCommandTemplate": {
-        "type": "string",
-        "default": "gog gmail get \"{{threadId}}\" --account \"{{gmailAccount}}\" --json"
-      },
-      "syncQuery": {
-        "type": "string",
-        "default": "newer_than:30d -category:promotions -category:social -category:forums -category:updates"
-      },
-      "casePackId": {
+      "workflow": {
         "type": "string",
         "enum": [
           "external_trade_order",
@@ -37,43 +21,40 @@
         ],
         "default": "external_trade_order"
       },
-      "maxThreads": {
-        "type": "integer",
-        "minimum": 1,
-        "maximum": 100,
-        "default": 25
-      },
-      "pollIntervalMinutes": {
-        "type": "integer",
-        "minimum": 1,
-        "maximum": 1440,
-        "default": 10
-      },
       "autoPoll": {
         "type": "boolean",
         "default": true
       },
-      "stateDir": {
+      "cloudApiBaseUrl": {
+        "type": "string",
+        "default": "https://flowmail.email"
+      },
+      "flowmailApiKey": {
         "type": "string"
+      },
+      "cloudClassificationMode": {
+        "type": "string",
+        "enum": [
+          "off",
+          "low_confidence"
+        ],
+        "default": "low_confidence"
       }
     }
   },
   "uiHints": {
     "labels": {
       "gmailAccount": "Gmail account",
-      "gogPath": "gog binary path",
-      "listCommandTemplate": "List command template",
-      "threadCommandTemplate": "Thread detail command template",
-      "syncQuery": "Gmail sync query",
-      "casePackId": "Workflow template",
-      "maxThreads": "Max threads per sync",
-      "pollIntervalMinutes": "Poll interval (minutes)",
+      "workflow": "Workflow template",
       "autoPoll": "Enable background polling",
-      "stateDir": "State directory"
+      "cloudApiBaseUrl": "FlowMail API URL",
+      "flowmailApiKey": "FlowMail API key",
+      "cloudClassificationMode": "Cloud classification mode"
     },
     "placeholders": {
       "gmailAccount": "work@example.com",
-      "stateDir": "~/.openclaw/state/openclaw-flowmail"
+      "cloudApiBaseUrl": "https://flowmail.email",
+      "flowmailApiKey": "fm_xxx"
     }
   }
 }

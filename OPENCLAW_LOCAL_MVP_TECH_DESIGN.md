@@ -329,7 +329,7 @@ openclaw plugins install /path/to/openclaw-flowmail
 or:
 
 ```bash
-openclaw plugins install /path/to/flowmail-openclaw-flowmail-0.1.0.tgz
+openclaw plugins install /path/to/flowmail-openclaw-flowmail-0.1.1.tgz
 ```
 
 The package should contain:

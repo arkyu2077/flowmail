@@ -795,7 +795,7 @@ function App() {
     return (
       <main className="auth-screen">
         <div className="auth-card">
-          <div className="eyebrow">TradeCase OS</div>
+          <div className="eyebrow">FlowMail</div>
           <h1>Loading workspace session...</h1>
           <p className="hero-copy">
             Restoring your account, workspace selection, and connector state.
@@ -810,11 +810,12 @@ function App() {
       <main className="auth-screen">
         <div className="auth-gate">
             <section className="auth-copy-block">
-              <div className="eyebrow">TradeCase OS / SaaS preview</div>
-              <h1>Every customer needs their own workspace, mailbox, and output targets.</h1>
+              <div className="eyebrow">FlowMail / SaaS preview</div>
+              <h1>Every customer needs their own workspace, mailbox, and case modules.</h1>
               <p className="hero-copy">
-                Sign in to create a TradeCase workspace. Gmail, Notion, and Feishu targets are
-                then authorized inside that workspace rather than shared through a global demo env.
+                Sign in to create a FlowMail workspace. Gmail, Notion, and Feishu targets are
+                then authorized inside that workspace, while case modules stay enabled per workspace
+                instead of leaking through a global demo environment.
               </p>
               <div className="hero-pills">
                 <span>Per-workspace auth</span>

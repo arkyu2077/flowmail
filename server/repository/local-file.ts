@@ -26,6 +26,7 @@ import {
   revokeWorkspaceAccessToken,
   saveWorkspaceCases,
   upsertExportTarget,
+  updateWorkspaceEnabledCasePacks,
   updateWorkspaceCasePack,
   updateMailboxConnection,
 } from '../store';
@@ -46,6 +47,7 @@ export const localFileRepository: TradeCaseRepository = {
   getWorkspaceMeta,
   createWorkspaceForUser,
   updateWorkspaceCasePack,
+  updateWorkspaceEnabledCasePacks,
   listMailboxConnections,
   getMailboxConnection,
   getMailboxConnectionByProvider,

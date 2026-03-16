@@ -241,6 +241,41 @@ const buildDraftReply = (
   return `Hi ${thread.account},\n\nWe reviewed the latest order thread and the current status is ${status}. Please confirm if you would like us to proceed with the next step.\n\nBest,\nTrade team`;
 };
 
+const buildSummary = (
+  thread: NormalizedThread,
+  extractedFields: ExtractedField[],
+  missingData: string[],
+  status: WorkflowStatus,
+  note?: string,
+): string => {
+  const base = `Status: ${status}. ${thread.attachments.length} attachment(s) were analyzed, ${extractedFields.length} field(s) were extracted, and ${missingData.length} missing item(s) remain.`;
+  return note ? `${base} ${note}` : base;
+};
+
+export const rebuildAnalysisWithStatus = (
+  thread: NormalizedThread,
+  casePackId: CasePackId,
+  analysis: AnalysisResult,
+  status: WorkflowStatus,
+  reviewNote?: string,
+): AnalysisResult => {
+  const missingData =
+    casePackId === 'saas_revenue_order'
+      ? getSaasMissingData(status, analysis.classifiedDocuments, analysis.extractedFields)
+      : getTradeMissingData(status, analysis.classifiedDocuments, analysis.extractedFields);
+  const nextActions = buildActions(status, missingData, casePackId);
+  const draftReply = buildDraftReply(thread, status, missingData, casePackId);
+
+  return {
+    ...analysis,
+    status,
+    missingData,
+    nextActions,
+    draftReply,
+    summary: buildSummary(thread, analysis.extractedFields, missingData, status, reviewNote),
+  };
+};
+
 export const analyzeThread = (
   thread: NormalizedThread,
   casePackId: CasePackId,
@@ -263,7 +298,7 @@ export const analyzeThread = (
   const draftReply = buildDraftReply(thread, status, missingData, casePackId);
 
   return {
-    summary: `Status: ${status}. ${thread.attachments.length} attachment(s) were analyzed, ${extractedFields.length} field(s) were extracted, and ${missingData.length} missing item(s) remain.`,
+    summary: buildSummary(thread, extractedFields, missingData, status),
     status,
     missingData,
     nextActions,

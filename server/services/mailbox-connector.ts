@@ -3,7 +3,6 @@ import type {
   MailboxConnectionStatus,
   MailboxRefreshResponse,
 } from '../../src/api/contracts';
-import type { CasePackId } from '../../src/lib/case-packs';
 import {
   getGmailSyncQuery,
   refreshGoogleAccessToken,
@@ -36,7 +35,6 @@ const mapConnectionStatus = (
 export class MailboxConnectorService {
   constructor(
     private readonly repository: TradeCaseRepository,
-    private readonly getWorkspaceCasePackId: (workspaceId: string) => Promise<CasePackId>,
     private readonly getVisibleCaseCount: (workspaceId: string) => Promise<number>,
   ) {}
 
@@ -77,8 +75,7 @@ export class MailboxConnectorService {
     }
 
     const connection = await this.ensureFreshGoogleAccessToken(initialConnection);
-    const casePackId = await this.getWorkspaceCasePackId(connection.workspaceId);
-    const result = await syncGmailMailbox(connection, casePackId);
+    const result = await syncGmailMailbox(connection);
     await this.repository.saveWorkspaceCases(connection.workspaceId, result.cases);
 
     const updatedConnection = await this.repository.updateMailboxConnection(connection.id, {

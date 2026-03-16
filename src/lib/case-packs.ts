@@ -38,6 +38,14 @@ export interface CasePackDefinition {
   statusLabels?: Partial<Record<WorkflowStatus, string>>;
 }
 
+export interface WorkspaceCasePackBinding {
+  casePackId: CasePackId;
+  enabled: boolean;
+  priority: number;
+  config?: Record<string, unknown>;
+  updatedAt?: string;
+}
+
 export const activeCasePackId: CasePackId = 'external_trade_order';
 
 export const casePacks: CasePackDefinition[] = [
@@ -369,6 +377,57 @@ export const getCasePackStatusLabel = (
 ): string => {
   const casePack = getCasePackById(casePackId);
   return casePack.statusLabels?.[status] ?? defaultStatusLabels[status];
+};
+
+export const normalizeWorkspaceCasePackBindings = (
+  selectedCasePackId: CasePackId,
+  bindings?: WorkspaceCasePackBinding[] | null,
+): WorkspaceCasePackBinding[] => {
+  const defaults: WorkspaceCasePackBinding[] = bindings?.length
+    ? bindings
+    : [
+        {
+          casePackId: selectedCasePackId,
+          enabled: true,
+          priority: 100,
+        },
+      ];
+
+  const byPackId = new Map<CasePackId, WorkspaceCasePackBinding>();
+
+  for (const binding of defaults) {
+    if (!casePacks.some((item) => item.id === binding.casePackId)) {
+      continue;
+    }
+
+    const current = byPackId.get(binding.casePackId);
+    byPackId.set(binding.casePackId, {
+      casePackId: binding.casePackId,
+      enabled: binding.enabled !== false,
+      priority: Number.isFinite(binding.priority) ? binding.priority : current?.priority ?? 0,
+      config: binding.config ?? current?.config ?? {},
+      updatedAt: binding.updatedAt ?? current?.updatedAt,
+    });
+  }
+
+  const selectedBinding = byPackId.get(selectedCasePackId);
+  byPackId.set(selectedCasePackId, {
+    casePackId: selectedCasePackId,
+    enabled: true,
+    priority: selectedBinding?.priority ?? 100,
+    config: selectedBinding?.config ?? {},
+    updatedAt: selectedBinding?.updatedAt,
+  });
+
+  const normalized = [...byPackId.values()].sort((left, right) => right.priority - left.priority);
+  if (!normalized.some((binding) => binding.enabled)) {
+    normalized[0] = {
+      ...normalized[0],
+      enabled: true,
+    };
+  }
+
+  return normalized;
 };
 
 const defaultStatusLabels: Record<WorkflowStatus, string> = {

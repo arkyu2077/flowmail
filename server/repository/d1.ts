@@ -1,5 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { activeCasePackId, type CasePackId } from '../../src/lib/case-packs';
+import {
+  activeCasePackId,
+  normalizeWorkspaceCasePackBindings,
+  type CasePackId,
+  type WorkspaceCasePackBinding,
+} from '../../src/lib/case-packs';
 import type {
   CreateWorkspaceAccessTokenOptions,
   CreateOrUpdatePendingConnectionOptions,
@@ -35,6 +40,10 @@ import {
   serializeJson,
   verifyPassword,
 } from './shared';
+import {
+  buildMailboxOwnershipError,
+  normalizeMailboxAddress,
+} from '../mailbox-ownership';
 
 type D1PreparedStatementLike = {
   bind(...values: unknown[]): D1PreparedStatementLike;
@@ -53,6 +62,7 @@ type WorkspaceRow = {
   slug: string;
   owner_user_id: string;
   selected_case_pack_id: CasePackId | null;
+  enabled_case_packs_json: string | null;
   created_at: string;
   role: WorkspaceRole;
 };
@@ -190,6 +200,15 @@ const sessionExpiryMs = 1000 * 60 * 60 * 24 * 30;
 const oauthSessionExpiryMs = 1000 * 60 * 15;
 const defaultCasePackId: CasePackId = activeCasePackId;
 
+const toWorkspaceCasePackBindings = (
+  selectedCasePackId: CasePackId,
+  raw: string | null,
+): WorkspaceCasePackBinding[] =>
+  normalizeWorkspaceCasePackBindings(
+    selectedCasePackId,
+    parseJson<WorkspaceCasePackBinding[] | null>(raw, null),
+  );
+
 const toStoredUser = (row: UserRow): StoredUser => ({
   id: row.id,
   email: row.email,
@@ -302,7 +321,7 @@ export class D1TradeCaseRepository implements TradeCaseRepository {
     const db = this.getDb();
     const row = await db
       .prepare(
-        'SELECT id, name, slug, owner_user_id, selected_case_pack_id, created_at FROM workspaces WHERE id = ? LIMIT 1',
+        'SELECT id, name, slug, owner_user_id, selected_case_pack_id, enabled_case_packs_json, created_at FROM workspaces WHERE id = ? LIMIT 1',
       )
       .bind(workspaceId)
       .first<{
@@ -311,6 +330,7 @@ export class D1TradeCaseRepository implements TradeCaseRepository {
         slug: string;
         owner_user_id: string;
         selected_case_pack_id: CasePackId | null;
+        enabled_case_packs_json: string | null;
         created_at: string;
       }>();
 
@@ -324,6 +344,10 @@ export class D1TradeCaseRepository implements TradeCaseRepository {
       slug: row.slug,
       ownerUserId: row.owner_user_id,
       selectedCasePackId: row.selected_case_pack_id ?? defaultCasePackId,
+      enabledCasePacks: toWorkspaceCasePackBindings(
+        row.selected_case_pack_id ?? defaultCasePackId,
+        row.enabled_case_packs_json,
+      ),
       createdAt: row.created_at,
     };
   }
@@ -343,7 +367,7 @@ export class D1TradeCaseRepository implements TradeCaseRepository {
     const db = this.getDb();
     const rows = await db
       .prepare(
-        `SELECT w.id, w.name, w.slug, w.owner_user_id, w.selected_case_pack_id, w.created_at, m.role
+        `SELECT w.id, w.name, w.slug, w.owner_user_id, w.selected_case_pack_id, w.enabled_case_packs_json, w.created_at, m.role
          FROM workspace_memberships m
          JOIN workspaces w ON w.id = m.workspace_id
          WHERE m.user_id = ?
@@ -358,6 +382,10 @@ export class D1TradeCaseRepository implements TradeCaseRepository {
       slug: row.slug,
       ownerUserId: row.owner_user_id,
       selectedCasePackId: row.selected_case_pack_id ?? defaultCasePackId,
+      enabledCasePacks: toWorkspaceCasePackBindings(
+        row.selected_case_pack_id ?? defaultCasePackId,
+        row.enabled_case_packs_json,
+      ),
       createdAt: row.created_at,
       role: row.role,
     }));
@@ -532,10 +560,19 @@ export class D1TradeCaseRepository implements TradeCaseRepository {
 
     await db
       .prepare(
-        `INSERT INTO workspaces (id, name, slug, owner_user_id, selected_case_pack_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO workspaces (id, name, slug, owner_user_id, selected_case_pack_id, enabled_case_packs_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .bind(workspaceId, workspaceName, slug, userId, defaultCasePackId, timestamp, timestamp)
+      .bind(
+        workspaceId,
+        workspaceName,
+        slug,
+        userId,
+        defaultCasePackId,
+        serializeJson(normalizeWorkspaceCasePackBindings(defaultCasePackId)),
+        timestamp,
+        timestamp,
+      )
       .run();
 
     await db
@@ -576,6 +613,7 @@ export class D1TradeCaseRepository implements TradeCaseRepository {
         slug,
         ownerUserId: userId,
         selectedCasePackId: defaultCasePackId,
+        enabledCasePacks: normalizeWorkspaceCasePackBindings(defaultCasePackId),
         createdAt: timestamp,
       },
       role,
@@ -762,10 +800,19 @@ export class D1TradeCaseRepository implements TradeCaseRepository {
 
       await db
         .prepare(
-          `INSERT INTO workspaces (id, name, slug, owner_user_id, selected_case_pack_id, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO workspaces (id, name, slug, owner_user_id, selected_case_pack_id, enabled_case_packs_json, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .bind(workspaceId, workspaceName, slug, userId, defaultCasePackId, timestamp, timestamp)
+        .bind(
+          workspaceId,
+          workspaceName,
+          slug,
+          userId,
+          defaultCasePackId,
+          serializeJson(normalizeWorkspaceCasePackBindings(defaultCasePackId)),
+          timestamp,
+          timestamp,
+        )
         .run();
 
       await db
@@ -846,10 +893,19 @@ export class D1TradeCaseRepository implements TradeCaseRepository {
 
     await db
       .prepare(
-        `INSERT INTO workspaces (id, name, slug, owner_user_id, selected_case_pack_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO workspaces (id, name, slug, owner_user_id, selected_case_pack_id, enabled_case_packs_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .bind(workspaceId, workspaceName, slug, options.userId, defaultCasePackId, timestamp, timestamp)
+      .bind(
+        workspaceId,
+        workspaceName,
+        slug,
+        options.userId,
+        defaultCasePackId,
+        serializeJson(normalizeWorkspaceCasePackBindings(defaultCasePackId)),
+        timestamp,
+        timestamp,
+      )
       .run();
 
     await db
@@ -866,6 +922,7 @@ export class D1TradeCaseRepository implements TradeCaseRepository {
         slug,
         ownerUserId: options.userId,
         selectedCasePackId: defaultCasePackId,
+        enabledCasePacks: normalizeWorkspaceCasePackBindings(defaultCasePackId),
         createdAt: timestamp,
       },
       role: 'owner',
@@ -876,11 +933,58 @@ export class D1TradeCaseRepository implements TradeCaseRepository {
     workspaceId: string,
     casePackId: CasePackId,
   ): Promise<StoredWorkspaceMeta | null> {
+    const current = await this.getWorkspaceRow(workspaceId);
+    if (!current) {
+      return null;
+    }
     const db = this.getDb();
     await db
-      .prepare('UPDATE workspaces SET selected_case_pack_id = ?, updated_at = ? WHERE id = ?')
-      .bind(casePackId, nowIso(), workspaceId)
+      .prepare(
+        'UPDATE workspaces SET selected_case_pack_id = ?, enabled_case_packs_json = ?, updated_at = ? WHERE id = ?',
+      )
+      .bind(
+        casePackId,
+        serializeJson(normalizeWorkspaceCasePackBindings(casePackId, current.enabledCasePacks)),
+        nowIso(),
+        workspaceId,
+      )
       .run();
+    return this.getWorkspaceRow(workspaceId);
+  }
+
+  async updateWorkspaceEnabledCasePacks(
+    workspaceId: string,
+    enabledCasePacks: WorkspaceCasePackBinding[],
+    selectedCasePackId?: CasePackId,
+  ): Promise<StoredWorkspaceMeta | null> {
+    const current = await this.getWorkspaceRow(workspaceId);
+    if (!current) {
+      return null;
+    }
+
+    const nextSelectedCasePackId =
+      selectedCasePackId ??
+      current.selectedCasePackId ??
+      enabledCasePacks[0]?.casePackId ??
+      defaultCasePackId;
+    const normalizedBindings = normalizeWorkspaceCasePackBindings(
+      nextSelectedCasePackId,
+      enabledCasePacks,
+    );
+
+    const db = this.getDb();
+    await db
+      .prepare(
+        'UPDATE workspaces SET selected_case_pack_id = ?, enabled_case_packs_json = ?, updated_at = ? WHERE id = ?',
+      )
+      .bind(
+        nextSelectedCasePackId,
+        serializeJson(normalizedBindings),
+        nowIso(),
+        workspaceId,
+      )
+      .run();
+
     return this.getWorkspaceRow(workspaceId);
   }
 
@@ -920,7 +1024,7 @@ export class D1TradeCaseRepository implements TradeCaseRepository {
     }
 
     const timestamp = nowIso();
-    const plainTextToken = `tce_${randomUUID().replace(/-/g, '')}`;
+    const plainTextToken = `fm_${randomUUID().replace(/-/g, '')}`;
     const accessToken: StoredWorkspaceAccessToken = {
       id: `wsat_${randomUUID()}`,
       workspaceId: options.workspaceId,
@@ -1062,7 +1166,7 @@ export class D1TradeCaseRepository implements TradeCaseRepository {
       mode: 'read_only',
       status: 'pending',
       scopes: options.scopes,
-      emailAddress: existing?.emailAddress ?? null,
+      emailAddress: normalizeMailboxAddress(existing?.emailAddress),
       createdAt: existing?.createdAt ?? timestamp,
       connectedAt: existing?.connectedAt ?? null,
       lastSyncedAt: existing?.lastSyncedAt ?? null,
@@ -1196,11 +1300,32 @@ export class D1TradeCaseRepository implements TradeCaseRepository {
     const next: StoredMailboxConnection = {
       ...current,
       ...patch,
+      emailAddress: normalizeMailboxAddress(patch.emailAddress ?? current.emailAddress),
       tokens: {
         ...current.tokens,
         ...(patch.tokens ?? {}),
       },
     };
+
+    if (next.emailAddress) {
+      const conflictingConnection = await this.getDb()
+        .prepare(
+          `SELECT id, workspace_id
+           FROM mailbox_connections
+           WHERE provider = ? AND email_address = ? AND id != ? AND workspace_id != ?
+           LIMIT 1`,
+        )
+        .bind(next.provider, next.emailAddress, connectionId, next.workspaceId)
+        .first<{ id: string; workspace_id: string }>();
+
+      if (conflictingConnection) {
+        throw buildMailboxOwnershipError(
+          next.provider,
+          next.emailAddress,
+          conflictingConnection.workspace_id,
+        );
+      }
+    }
 
     await this.getDb()
       .prepare(

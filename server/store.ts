@@ -1,9 +1,19 @@
 import { createHash, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { activeCasePackId, type CasePackId } from '../src/lib/case-packs';
+import {
+  activeCasePackId,
+  normalizeWorkspaceCasePackBindings,
+  type CasePackId,
+  type WorkspaceCasePackBinding,
+} from '../src/lib/case-packs';
 import type { TradeCase } from '../src/types';
 import { projectRoot } from './env';
+import {
+  buildMailboxOwnershipError,
+  findMailboxConflict,
+  normalizeMailboxAddress,
+} from './mailbox-ownership';
 
 export type MailProvider = 'gmail' | 'outlook';
 export type ConnectionStatus = 'pending' | 'connected' | 'error';
@@ -75,6 +85,7 @@ export interface StoredWorkspaceMeta {
   slug: string;
   ownerUserId: string;
   selectedCasePackId: CasePackId;
+  enabledCasePacks: WorkspaceCasePackBinding[];
   createdAt: string;
 }
 
@@ -204,6 +215,10 @@ const readStore = async (): Promise<StoreData> => {
           {
             ...workspace,
             selectedCasePackId: workspace.selectedCasePackId ?? defaultCasePackId,
+            enabledCasePacks: normalizeWorkspaceCasePackBindings(
+              workspace.selectedCasePackId ?? defaultCasePackId,
+              (workspace as StoredWorkspaceMeta).enabledCasePacks,
+            ),
           },
         ]),
       ),
@@ -368,6 +383,7 @@ export const createUserWithWorkspace = async (options: {
     slug: buildUniqueWorkspaceSlug(store, options.workspaceName || `${user.name}-workspace`),
     ownerUserId: userId,
     selectedCasePackId: defaultCasePackId,
+    enabledCasePacks: normalizeWorkspaceCasePackBindings(defaultCasePackId),
     createdAt: now,
   };
   const membership: StoredWorkspaceMembership = {
@@ -505,6 +521,7 @@ export const loginOrCreateGoogleUser = async (profile: {
       slug: buildUniqueWorkspaceSlug(store, `${user.name}-workspace`),
       ownerUserId: user.id,
       selectedCasePackId: defaultCasePackId,
+      enabledCasePacks: normalizeWorkspaceCasePackBindings(defaultCasePackId),
       createdAt: now,
     };
     const membership: StoredWorkspaceMembership = {
@@ -556,6 +573,7 @@ export const createWorkspaceForUser = async (options: {
     slug: buildUniqueWorkspaceSlug(store, options.name || `${user.name}-workspace`),
     ownerUserId: options.userId,
     selectedCasePackId: defaultCasePackId,
+    enabledCasePacks: normalizeWorkspaceCasePackBindings(defaultCasePackId),
     createdAt: now,
   };
   const membership: StoredWorkspaceMembership = {
@@ -689,11 +707,27 @@ export const updateMailboxConnection = async (
   const next: StoredMailboxConnection = {
     ...current,
     ...patch,
+    emailAddress: normalizeMailboxAddress(patch.emailAddress ?? current.emailAddress),
     tokens: {
       ...current.tokens,
       ...(patch.tokens ?? {}),
     },
   };
+
+  const conflictingConnection = findMailboxConflict(
+    Object.values(store.connections),
+    connectionId,
+    next.provider,
+    next.emailAddress,
+    next.workspaceId,
+  );
+  if (conflictingConnection) {
+    throw buildMailboxOwnershipError(
+      next.provider,
+      next.emailAddress ?? 'unknown',
+      conflictingConnection.workspaceId,
+    );
+  }
 
   store.connections[connectionId] = next;
   await writeStore(store);
@@ -729,6 +763,10 @@ export const getWorkspaceMeta = async (
   return {
     ...workspace,
     selectedCasePackId: workspace.selectedCasePackId ?? defaultCasePackId,
+    enabledCasePacks: normalizeWorkspaceCasePackBindings(
+      workspace.selectedCasePackId ?? defaultCasePackId,
+      workspace.enabledCasePacks,
+    ),
   };
 };
 
@@ -745,6 +783,40 @@ export const updateWorkspaceCasePack = async (
   const nextWorkspace: StoredWorkspaceMeta = {
     ...workspace,
     selectedCasePackId: casePackId,
+    enabledCasePacks: normalizeWorkspaceCasePackBindings(
+      casePackId,
+      workspace.enabledCasePacks,
+    ),
+  };
+  store.workspaceMeta[workspaceId] = nextWorkspace;
+  await writeStore(store);
+  return nextWorkspace;
+};
+
+export const updateWorkspaceEnabledCasePacks = async (
+  workspaceId: string,
+  enabledCasePacks: WorkspaceCasePackBinding[],
+  selectedCasePackId?: CasePackId,
+): Promise<StoredWorkspaceMeta | null> => {
+  const store = await readStore();
+  const workspace = store.workspaceMeta[workspaceId];
+  if (!workspace) {
+    return null;
+  }
+
+  const nextSelectedCasePackId =
+    selectedCasePackId ??
+    workspace.selectedCasePackId ??
+    enabledCasePacks[0]?.casePackId ??
+    defaultCasePackId;
+
+  const nextWorkspace: StoredWorkspaceMeta = {
+    ...workspace,
+    selectedCasePackId: nextSelectedCasePackId,
+    enabledCasePacks: normalizeWorkspaceCasePackBindings(
+      nextSelectedCasePackId,
+      enabledCasePacks,
+    ),
   };
   store.workspaceMeta[workspaceId] = nextWorkspace;
   await writeStore(store);
@@ -801,7 +873,7 @@ export const createWorkspaceAccessToken = async (options: {
   }
 
   const now = new Date().toISOString();
-  const plainTextToken = `tce_${randomUUID().replace(/-/g, '')}`;
+  const plainTextToken = `fm_${randomUUID().replace(/-/g, '')}`;
   const accessToken: StoredWorkspaceAccessToken = {
     id: `wsat_${randomUUID()}`,
     workspaceId: options.workspaceId,

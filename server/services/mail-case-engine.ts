@@ -2,6 +2,7 @@ import { getSampleCasesForPack } from '../../src/data/sampleCaseRegistry';
 import {
   activeCasePackId,
   getCasePackById,
+  normalizeWorkspaceCasePackBindings,
   type CasePackId,
 } from '../../src/lib/case-packs';
 import { analyzeCase } from '../../src/lib/analysis';
@@ -76,6 +77,16 @@ export class MailCaseEngineService {
   async getWorkspaceCasePackId(workspaceId: string): Promise<CasePackId> {
     const workspace = await this.repository.getWorkspaceMeta(workspaceId);
     return workspace?.selectedCasePackId ?? activeCasePackId;
+  }
+
+  async getWorkspaceEnabledCasePackIds(workspaceId: string): Promise<CasePackId[]> {
+    const workspace = await this.repository.getWorkspaceMeta(workspaceId);
+    return normalizeWorkspaceCasePackBindings(
+      workspace?.selectedCasePackId ?? activeCasePackId,
+      workspace?.enabledCasePacks,
+    )
+      .filter((binding) => binding.enabled)
+      .map((binding) => binding.casePackId);
   }
 
   buildTradeCaseRecord(tradeCase: TradeCase, casePackId: CasePackId): TradeCaseRecord {
